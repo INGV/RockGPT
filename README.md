@@ -83,7 +83,7 @@ Then edit `.env`. Every variable is optional and falls back to the default in `c
 start and cannot migrate it back, so an unintended tag change can break an existing deployment.
 
 ```sh
-OLLAMA_DOCKER_TAG=0.34.0
+OLLAMA_DOCKER_TAG=0.40.22
 WEBUI_DOCKER_TAG=v0.11.3-cuda
 OPEN_WEBUI_PORT=8585
 OLLAMA_PORT=11434
@@ -144,7 +144,7 @@ variable falls back to the default listed here.
 
 | Variable | Default | Description |
 |---|---|---|
-| `OLLAMA_DOCKER_TAG` | `0.34.0` | Ollama image tag. Pin it, and check the NVIDIA driver note below before raising it. |
+| `OLLAMA_DOCKER_TAG` | `0.40.22` | Ollama image tag. Pin it, and read the NVIDIA driver and upgrade notes below before changing it. |
 | `WEBUI_DOCKER_TAG` | `v0.11.3-cuda` | Open WebUI image tag. Pin it: downgrades break the database. |
 | `OPEN_WEBUI_PORT` | `8585` | Host port for the web interface |
 | `OLLAMA_PORT` | `11434` | Host port for the Ollama API |
@@ -191,6 +191,7 @@ Tesla V100:
 | `0.30.0` – `0.30.10` | GPUs are detected, then the model load aborts with `CUDA error: device kernel image is invalid` |
 | `0.30.11` and later | on driver 535 the GPUs are rejected up front with `NVIDIA driver too old, required_driver "550 or newer"`, and inference silently falls back to CPU, about 7x slower |
 | `0.34.0` | works on driver `570.211.01`, verified 2026-09-11: a 26B model on one GPU, a 70B model split across both, all at 100% GPU |
+| `0.40.22` | works on driver `570.211.01`, verified 2026-12-16 side by side with `0.34.0`: the same five models load with the same VRAM, all at 100% GPU, generation between -1% and +24% |
 
 There are no `0.25` to `0.29` releases: the series goes straight from `0.24.0` to `0.30.0`.
 
@@ -199,6 +200,44 @@ the current releases (`llama/server/CMakePresets.json`, `llama_cuda_v12_linux`).
 from the same cause, the driver, and a driver update alone was enough to raise the tag. A CUDA
 toolkit installed on the host is irrelevant: the image bundles its own runtime and only needs the
 kernel driver.
+
+#### Upgrading and rolling back Ollama
+
+On a running deployment the tag comes from `OLLAMA_DOCKER_TAG` in `.env`: the default in
+`compose.yml` only applies when the variable is missing. Before changing it, copy the model
+manifests aside. They weigh a few kilobytes, and with the blobs untouched they are all a rollback
+needs. A model that cannot be pulled again, because it was built locally with `ollama create`,
+deserves a copy of its blobs too: hard links on the same filesystem cost no space.
+
+```sh
+sudo cp -a ollama/data/models/manifests ~/ollama-manifests-$(date +%Y%m%d)
+sudo cp -al ollama/data/models/blobs <same-filesystem-dir>/ollama-blobs-$(date +%Y%m%d)
+```
+
+Pull the new image, set the tag in `.env`, then recreate only the `ollama` service with every compose
+file the deployment was started with (the label `com.docker.compose.project.config_files` of
+`docker inspect ollama` lists them):
+
+```sh
+docker pull ollama/ollama:0.40.22
+docker compose -f compose.yml -f compose-gpu.yml up -d --no-deps --pull never ollama
+curl -s localhost:11434/api/version
+```
+
+`--pull never` overrides `pull_policy: always`, so neither the upgrade nor a rollback depends on the
+registry. Never use `docker compose restart`: it does not re-read `.env`.
+
+Releases from 0.40 add a second manifest directory, `models/manifests-v2`. Starting 0.40 on a store
+written by 0.34 left the old manifests untouched (verified on this deployment's store and on a test
+store): it creates that directory empty, adds a cache under `models/metadata`, and otherwise does the
+same start-up cleanup of orphan blobs as older releases. A pull, `cp` or `create` under 0.40 writes
+the model's manifest to `manifests-v2` and removes the old one; only a pull also leaves a best-effort
+compatibility copy that older releases can read, and a re-pull may replace the model's blobs. An `rm`
+deletes the model's blobs. So until you decide to stay on the new release, pull, copy, create or
+remove nothing, from the CLI, the API or the Open WebUI admin page. To roll back, stop `ollama`; if
+the store changed meanwhile, restore the manifests copy and any blob missing from the snapshot; set
+the old tag in `.env`, check it with `docker compose config --images`, run the same `up` command and
+generate once with every model. Older releases ignore `manifests-v2` and `metadata`.
 
 #### Function calling and the task model
 
@@ -212,6 +251,15 @@ mode, which works with every model, retrieval on a knowledge base included.
 the chat itself runs on an external backend. Left empty it means "reuse the chat model", but 0.11
 forwards that as an empty model id, and a gateway rejects it: the string `Model '' was not found`
 ends up inside the reply. Point it at a small local model, e.g. `phi4:latest`.
+
+Native tool calls can vanish on 0.40 for models whose prompt Ollama renders with the Modelfile Go
+template (server log: `template selection ... selected=go_template`). Measured with `qwen3:0.6b`:
+15 replies in 76 came back with tokens generated but neither text nor `tool_calls` on 0.40.22, none
+in 27 on 0.34.0. Upstream explains it as the model naming a tool that is not in the list, which this
+path drops while llama.cpp's grammar would prevent it (ollama/ollama#19377). With
+`OLLAMA_GO_TEMPLATE=false`, which moves every model without a built-in renderer to its GGUF chat
+template, the same test gave 17 calls in 20 and no empty reply. In this deployment only `phi4` and
+`llama3.1-70b-geogpt` take the Go template path, and neither supports tools.
 
 ### Single sign-on (OIDC)
 
