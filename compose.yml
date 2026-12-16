@@ -1,13 +1,21 @@
 services:
   ollama:
-    # Pinned, and not to the newest release: releases after 0.24.0 build their
-    # CUDA 12 backend with a toolkit that needs NVIDIA driver 550 or newer. On a
-    # host still on 535 every 0.30.x up to 0.30.10 aborts at model load with
-    # "CUDA error: device kernel image is invalid", and 0.30.11 onwards names the
-    # cause and falls back to CPU, roughly 7x slower. The GPU architecture is not
-    # the problem: compute 7.0 is still in the CUDA 12 build. Check the host
-    # driver with "nvidia-smi" before raising this.
-    image: ollama/ollama:${OLLAMA_DOCKER_TAG:-0.34.0}
+    # Pinned. Two things to check before moving this tag.
+    #
+    # The NVIDIA driver: releases after 0.24.0 build their CUDA 12 backend with a
+    # toolkit that needs driver 550 or newer. On a host still on 535 every 0.30.x
+    # up to 0.30.10 aborts at model load with "CUDA error: device kernel image is
+    # invalid", and 0.30.11 onwards names the cause and falls back to CPU,
+    # roughly 7x slower. The GPU architecture is not the problem: compute 7.0 is
+    # still in the CUDA 12 build. Check the host with "nvidia-smi".
+    #
+    # The model store, when crossing 0.40 in either direction: from 0.40 a pull,
+    # cp or create moves the model's manifest from models/manifests to
+    # models/manifests-v2, which older releases cannot read. After a pull they
+    # still see the model through a best-effort compatibility copy, after a cp
+    # or a plain create they do not. Back up models/manifests first, see
+    # "Upgrading and rolling back Ollama" in the README.
+    image: ollama/ollama:${OLLAMA_DOCKER_TAG:-0.40.22}
     volumes:
       - ./ollama/data:/root/.ollama
     container_name: ollama
