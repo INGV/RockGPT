@@ -7,4 +7,24 @@ services:
             - driver: nvidia
               capabilities: ["gpu"]
               count: all # Adjust count for the number of GPUs you want to use
-
+    # The device nodes again, by name. The reservation above lets the NVIDIA
+    # runtime grant the GPUs behind runc's back, and with Docker's systemd cgroup
+    # driver every "systemctl daemon-reload" (unattended-upgrades triggers one
+    # most mornings) rewrites the container's device rules without them: Ollama
+    # loses the GPUs and silently falls back to CPU, about 8x slower. Nodes named
+    # here are part of the container's own rules and survive the reload. Tested
+    # on cat-scenari2 on 2026-12-17: access lost after a reload without this
+    # list, kept with it. See NVIDIA Container Toolkit troubleshooting,
+    # "Containers losing access to GPUs".
+    #
+    # The list matches cat-scenari2 and its two GPUs: on a host with another
+    # number of GPUs, list its /dev/nvidiaN, or the container does not start.
+    # scripts/ollama-gpu-sentinel.sh, run from cron, restarts the container if
+    # the access is lost anyway.
+    devices:
+      - /dev/nvidiactl
+      - /dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools
+      - /dev/nvidia-modeset
+      - /dev/nvidia0
+      - /dev/nvidia1
