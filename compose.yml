@@ -43,7 +43,11 @@ services:
       - OLLAMA_CONTEXT_LENGTH=131072
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:${WEBUI_DOCKER_TAG:-v0.11.3-cuda}
+    # Pinned. Open WebUI migrates webui.db forward on the first start of a newer
+    # tag and cannot migrate it back: going back means restoring a copy of
+    # openwebui/rockgpt-open-webui taken with the container stopped, see
+    # "Upgrading and rolling back Open WebUI" in the README.
+    image: ghcr.io/open-webui/open-webui:${WEBUI_DOCKER_TAG:-v0.14.0-cuda}
     container_name: open-webui
     volumes:
       - ./openwebui/rockgpt-open-webui:/app/backend/data
@@ -60,10 +64,10 @@ services:
       - 'OPENAI_API_KEYS=${OPENAI_API_KEYS:-}'
       - 'WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-}'
       - 'GLOBAL_LOG_LEVEL=${GLOBAL_LOG_LEVEL:-INFO}'
-      # Open WebUI 0.11 defaults function calling to "native", which attaches the
-      # tool list to every request. Models without tool support then fail hard:
-      # Ollama answers 400 "does not support tools" and an OpenAI-compatible
-      # gateway answers 500, and the chat shows an empty reply. Set this to
+      # Since 0.11 Open WebUI defaults function calling to "native", which
+      # attaches the tool list to every request. Models without tool support then
+      # fail hard: Ollama answers 400 "does not support tools" and an
+      # OpenAI-compatible gateway answers 500, and the chat shows an empty reply. Set this to
       # {"function_calling":"legacy"} in .env to get the prompt-based mode used
       # up to 0.9.x, which works with every model. No default is given here
       # because Compose interpolation cannot express a "}" inside one.
@@ -72,7 +76,8 @@ services:
       # when the chat itself runs on an external backend. Empty means "reuse the
       # chat model", but 0.11 forwards that as an empty model id, and the gateway
       # rejects it with "Model '' was not found" inside the reply. Name a small
-      # local model instead.
+      # local model instead. Since 0.14 the setting is called System Model and
+      # the variable SYSTEM_MODEL_EXTERNAL; this older name is still read.
       - 'TASK_MODEL_EXTERNAL=${TASK_MODEL_EXTERNAL:-}'
       # False opens the UI directly on the preloaded admin account, with no login
       # prompt. Set it to True on any host reachable beyond localhost.

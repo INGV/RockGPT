@@ -84,7 +84,7 @@ start and cannot migrate it back, so an unintended tag change can break an exist
 
 ```sh
 OLLAMA_DOCKER_TAG=0.40.22
-WEBUI_DOCKER_TAG=v0.11.3-cuda
+WEBUI_DOCKER_TAG=v0.14.0-cuda
 OPEN_WEBUI_PORT=8585
 OLLAMA_PORT=11434
 ```
@@ -145,7 +145,7 @@ variable falls back to the default listed here.
 | Variable | Default | Description |
 |---|---|---|
 | `OLLAMA_DOCKER_TAG` | `0.40.22` | Ollama image tag. Pin it, and read the NVIDIA driver and upgrade notes below before changing it. |
-| `WEBUI_DOCKER_TAG` | `v0.11.3-cuda` | Open WebUI image tag. Pin it: downgrades break the database. |
+| `WEBUI_DOCKER_TAG` | `v0.14.0-cuda` | Open WebUI image tag. Pin it: downgrades break the database. |
 | `OPEN_WEBUI_PORT` | `8585` | Host port for the web interface |
 | `OLLAMA_PORT` | `11434` | Host port for the Ollama API |
 | `WEBUI_AUTH` | `False` | `False` skips the login prompt entirely. Set it to `True` on a networked host. |
@@ -154,7 +154,7 @@ variable falls back to the default listed here.
 | `OPENAI_API_BASE_URLS` | *(empty)* | Optional OpenAI-compatible backend alongside Ollama, comma-separated |
 | `OPENAI_API_KEYS` | *(empty)* | Keys for the URLs above, in the same order, comma-separated |
 | `DEFAULT_MODEL_PARAMS` | *(empty)* | Default parameters for every model, as JSON. See the note below. |
-| `TASK_MODEL_EXTERNAL` | *(empty)* | Model for background tasks when the chat runs on an external backend |
+| `TASK_MODEL_EXTERNAL` | *(empty)* | Model for background tasks when the chat runs on an external backend (System Model since 0.14) |
 
 Single sign-on and reverse proxy, all optional and all inert while the OIDC block is empty:
 
@@ -239,6 +239,23 @@ the store changed meanwhile, restore the manifests copy and any blob missing fro
 the old tag in `.env`, check it with `docker compose config --images`, run the same `up` command and
 generate once with every model. Older releases ignore `manifests-v2` and `metadata`.
 
+#### Upgrading and rolling back Open WebUI
+
+Open WebUI migrates `webui.db` forward on the first start of a newer tag (0.13.5, for instance, moves
+every chat's history into a table of its own) and cannot migrate it back. A rollback is therefore a
+restore, so copy the data directory first, with the container stopped: a copy of a live SQLite
+database can miss part of its write-ahead log.
+
+```sh
+docker compose -f compose.yml -f compose-gpu.yml stop open-webui
+sudo cp -a openwebui/rockgpt-open-webui <backup-dir>/rockgpt-open-webui-$(date +%Y%m%d)
+```
+
+Then pull the new image, set `WEBUI_DOCKER_TAG` in `.env` and run the same `up -d --no-deps --pull
+never` as for Ollama, naming `open-webui`; the migrations run before `/health` answers. To roll back,
+stop it, put the copy back in place of the directory, set the old tag and run the same command.
+Everything written after the upgrade, chats included, is lost.
+
 #### Function calling and the task model
 
 Open WebUI 0.11 changed the function calling default from prompt-based to **native**: the tool list
@@ -250,7 +267,8 @@ mode, which works with every model, retrieval on a knowledge base included.
 `TASK_MODEL_EXTERNAL` names the model that generates chat titles, tags and follow-up questions when
 the chat itself runs on an external backend. Left empty it means "reuse the chat model", but 0.11
 forwards that as an empty model id, and a gateway rejects it: the string `Model '' was not found`
-ends up inside the reply. Point it at a small local model, e.g. `phi4:latest`.
+ends up inside the reply. Point it at a small local model, e.g. `phi4:latest`. Since 0.14 the
+setting is called System Model and the variable `SYSTEM_MODEL_EXTERNAL`; the older name is still read.
 
 Native tool calls can vanish on 0.40 for models whose prompt Ollama renders with the Modelfile Go
 template (server log: `template selection ... selected=go_template`). Measured with `qwen3:0.6b`:
