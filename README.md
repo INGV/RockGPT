@@ -280,6 +280,10 @@ docker compose -f compose.yml -f compose-gpu.yml config
 > sign in with the account shipped in the dataset:
 > - Email: `admin@test-email.com`
 > - Password: `adminpass`
+>
+> This password is public, and the dataset's database also holds a sign-in row without a user,
+> `admin@email.com`, with the same one. Change it (Settings > Account) before anyone else can reach
+> the instance: Open WebUI has no password reset flow and no SMTP support.
 
 ### Create a New Knowledge Base
 - On the **left sidebar**, click the **Workspace icon**
